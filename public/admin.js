@@ -1,5 +1,5 @@
 // 妮媽剁手團：版媽後台
-import { firebaseConfig, SDK, CATS, SHIPS, esc, money } from './config.js';
+import { firebaseConfig, SDK, CATS, SHIPS, MAILS, esc, money } from './config.js';
 import { SEED } from './seed.js';
 
 const { initializeApp } = await import(SDK + 'firebase-app.js');
@@ -41,10 +41,12 @@ function render() {
   const uids = [...new Set(S.orders.map(o => o.uid))];
   const total = uids.reduce((s, u) => s + dueOf(u), 0);
   const got = uids.filter(u => (S.status[u] || {}).paid).reduce((s, u) => s + dueOf(u), 0);
+  // 以前選過、現在已取消的取貨方式也要列出來，才不會漏人
+  const ships = [...new Set([...SHIPS, ...uids.map(shipOf)])];
   $('kpis').innerHTML = `<div class="kpi"><b>${uids.length}</b><span>下單人數</span></div>
     <div class="kpi"><b>${money(total)}</b><span>應收</span></div>
     <div class="kpi"><b>${money(got)}</b><span>已收</span></div>
-    <div class="kpi" style="grid-column:1/-1"><span>取貨方式</span><b style="font-size:18px">${SHIPS.map(v => esc(v) + ' ' + uids.filter(u => shipOf(u) === v).length + ' 人').join('・')}</b></div>`;
+    <div class="kpi" style="grid-column:1/-1"><span>取貨方式</span><b style="font-size:18px">${ships.map(v => esc(v) + ' ' + uids.filter(u => shipOf(u) === v).length + ' 人').join('・')}</b></div>`;
 
   const withOrders = S.products.filter(p => !p.off || S.orders.some(o => o.sku === p.sku));
   $('tally').innerHTML = withOrders.length ? withOrders.map(p => {
@@ -58,11 +60,11 @@ function render() {
   }).join('') : '<p class="hint">還沒有商品。到下面「上架新商品」新增，或在「設定」匯入示範商品。</p>';
   $('copyBox').innerHTML = S.copy ? `<label class="field"><span>已複製。沒貼成功的話，從這裡全選複製：</span><textarea readonly style="min-height:90px">${esc(S.copy)}</textarea></label>` : '';
 
-  $('shipFilter').innerHTML = ['全部', ...SHIPS].map(v => `<button type="button" data-act="filter" data-v="${esc(v)}" aria-pressed="${S.ship === v}">${esc(v)}</button>`).join('');
+  $('shipFilter').innerHTML = ['全部', ...ships].map(v => `<button type="button" data-act="filter" data-v="${esc(v)}" aria-pressed="${S.ship === v}">${esc(v)}</button>`).join('');
   const shown = uids.filter(u => S.ship === '全部' || shipOf(u) === S.ship).sort((a, b) => nameOf(a).localeCompare(nameOf(b), 'zh-Hant'));
   $('people').innerHTML = shown.length ? shown.map(u => { const st = S.status[u] || {};
     return `<div class="card"><div class="person"><b>${esc(nameOf(u))}</b><span class="price">應付 ${money(dueOf(u))}</span></div>
-      <div class="pmeta">${esc(shipOf(u))}・${esc(payOf(u))}</div>
+      <div class="pmeta">${esc(shipOf(u))}・${esc(payOf(u))}${MAILS.includes(shipOf(u)) ? '・<b>運費另計</b>' : ''}</div>
       <ul class="lines">${linesOf(u).map(o => { const p = prod(o.sku);
         return `<li><span>${esc(p ? p.name : o.sku)} × ${o.qty}</span><span>${p && p.arrived ? '<span class="pill ok">已到貨</span>' : '<span class="pill wait">等到貨</span>'}
           <button type="button" class="btn mini danger" data-act="delOrder" data-id="${esc(o.uid + '_' + o.sku)}" data-label="${esc(nameOf(u) + ' 的 ' + (p ? p.name : o.sku))}">刪</button></span></li>`; }).join('')}</ul>
