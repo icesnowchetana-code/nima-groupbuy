@@ -1,5 +1,5 @@
 // 妮媽剁手團：客人下單頁
-import { firebaseConfig, SDK, CATS, CATIMG, SHIPS, MAILS, FEES, FEE_RANGE, feeOf, PAYS, esc, money } from './config.js';
+import { firebaseConfig, SDK, CATS, CATIMG, SHIPS, MAILS, FEES, FEE_RANGE, feeOf, PAYS, esc, money } from './config.js?v=20261223';
 
 const { initializeApp } = await import(SDK + 'firebase-app.js');
 const { getAuth, signInAnonymously, onAuthStateChanged } = await import(SDK + 'firebase-auth.js');

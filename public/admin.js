@@ -1,6 +1,6 @@
 // 妮媽剁手團：版媽後台
-import { firebaseConfig, SDK, CATS, SHIPS, MAILS, FEE_RANGE, feeOf, esc, money } from './config.js';
-import { SEED } from './seed.js';
+import { firebaseConfig, SDK, CATS, SHIPS, MAILS, FEE_RANGE, feeOf, esc, money } from './config.js?v=20261223';
+import { SEED } from './seed.js?v=20261223';
 
 const { initializeApp } = await import(SDK + 'firebase-app.js');
 const { getAuth, GoogleAuthProvider, signInWithPopup, signOut, onAuthStateChanged } = await import(SDK + 'firebase-auth.js');
