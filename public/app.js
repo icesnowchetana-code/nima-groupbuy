@@ -1,5 +1,5 @@
 // 妮媽剁手團：客人下單頁
-import { firebaseConfig, SDK, CATS, CATIMG, SHIPS, MAILS, PAYS, esc, money } from './config.js';
+import { firebaseConfig, SDK, CATS, CATIMG, SHIPS, MAILS, FEES, FEE_RANGE, feeOf, PAYS, esc, money } from './config.js';
 
 const { initializeApp } = await import(SDK + 'firebase-app.js');
 const { getAuth, signInAnonymously, onAuthStateChanged } = await import(SDK + 'firebase-auth.js');
@@ -71,16 +71,18 @@ function renderOrder() {
   const c = S.cust, mail = isMail(c.ship);
   $('opts').innerHTML = `<div class="pmeta">取貨方式</div><div class="seg">${SHIPS.map(v => seg('ship', v, c.ship)).join('')}</div>
     <div class="pmeta">付款方式</div><div class="seg">${PAYS.map(v => seg('pay', v, c.pay, mail && v !== '轉帳匯款')).join('')}</div>
-    ${mail ? `<div class="note">${esc(c.ship)}要先轉帳，運費另計，金額請私訊妮媽確認。${MAILTO[c.ship]}也請一起私訊。</div>` : c.pay === '轉帳匯款' ? '<div class="note">匯款後請私訊妮媽帳號末五碼，方便對帳。</div>' : ''}`;
+    ${mail ? `<div class="note">${esc(c.ship)}要先轉帳，運費 ${FEES[c.ship] ? money(FEES[c.ship]) + '。' : FEE_RANGE[c.ship] + '，看重量。請等妮媽確認運費，「我的訂單」顯示總額後再轉帳。'}${MAILTO[c.ship]}請私訊妮媽。</div>` : c.pay === '轉帳匯款' ? '<div class="note">匯款後請私訊妮媽帳號末五碼，方便對帳。</div>' : ''}`;
 
   $('doneMsg').innerHTML = (S.err ? `<div class="err">${esc(S.err)}</div>` : '') + (S.done ? `<div class="done">${esc(S.done)}</div>` : '');
 
   if (!S.orders.length) { $('mine').innerHTML = '<p class="hint" style="margin:0">還沒有訂單。在上面選數量，再按「送出訂單」。</p>'; return; }
-  const st = S.status || {};
+  const st = S.status || {}, fee = feeOf(c.ship, st);
   $('mine').innerHTML = `<ul class="lines">${S.orders.map(o => { const p = prod(o.sku);
       return `<li><span><b>${esc(p ? p.name : o.sku)}</b><br><span class="pmeta">${esc(p ? p.spec : '')} × ${o.qty}</span></span>
       <span style="text-align:right"><span class="price">${money(p ? p.price * o.qty : 0)}</span><br>${p && p.arrived ? '<span class="pill ok">已到貨</span>' : '<span class="pill wait">等到貨</span>'}</span></li>`; }).join('')}</ul>
-    <div class="sum"><span>應付${isMail(c.ship) ? '（不含運費）' : ''}</span><span>${money(myDue())}</span></div>
+    ${isMail(c.ship) ? `<div class="sum"><span>商品</span><span>${money(myDue())}</span></div>
+    <div class="sum"><span>運費</span><span>${fee === null ? FEE_RANGE[c.ship] + '，待妮媽確認' : money(fee)}</span></div>` : ''}
+    <div class="sum"><span>應付${fee === null ? '（還沒加運費）' : ''}</span><span>${money(myDue() + (fee || 0))}</span></div>
     <div class="row" style="justify-content:flex-start"><span class="pill off">${esc(c.ship)}</span><span class="pill off">${esc(c.pay)}</span>${st.paid ? '<span class="pill ok">已付款</span>' : '<span class="pill wait">未付款</span>'}${st.picked ? '<span class="pill ok">已取貨</span>' : '<span class="pill off">未取貨</span>'}</div>
     <p class="hint">下單後要改數量或取消，請私訊妮媽。</p>`;
 }

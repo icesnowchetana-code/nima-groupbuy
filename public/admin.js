@@ -1,10 +1,10 @@
 // 妮媽剁手團：版媽後台
-import { firebaseConfig, SDK, CATS, SHIPS, MAILS, esc, money } from './config.js';
+import { firebaseConfig, SDK, CATS, SHIPS, MAILS, FEE_RANGE, feeOf, esc, money } from './config.js';
 import { SEED } from './seed.js';
 
 const { initializeApp } = await import(SDK + 'firebase-app.js');
 const { getAuth, GoogleAuthProvider, signInWithPopup, signOut, onAuthStateChanged } = await import(SDK + 'firebase-auth.js');
-const { getFirestore, collection, doc, getDoc, onSnapshot, setDoc, updateDoc, deleteDoc, getDocs,
+const { getFirestore, collection, doc, getDoc, onSnapshot, setDoc, updateDoc, deleteDoc, getDocs, runTransaction,
         serverTimestamp } = await import(SDK + 'firebase-firestore.js');
 
 // 用獨立名稱的 app，登入狀態不會跟客人頁的匿名登入互相蓋掉
@@ -13,14 +13,16 @@ const auth = getAuth(app);
 const db = getFirestore(app);
 const $ = id => document.getElementById(id);
 
-const S = { user: null, denied: false, ready: false, products: [], orders: [], cust: {}, status: {}, ship: '全部', copy: '' };
+const S = { user: null, denied: false, ready: false, products: [], orders: [], cust: {}, status: {}, ship: '全部', copy: '', edit: null };
 let unsub = [];
 
 const prod = sku => S.products.find(p => p.sku === sku);
 const nameOf = uid => (S.cust[uid] && S.cust[uid].name) || (S.orders.find(o => o.uid === uid) || {}).name || '（沒有名字）';
 const linesOf = uid => S.orders.filter(o => o.uid === uid);
-const dueOf = uid => linesOf(uid).reduce((t, o) => { const p = prod(o.sku); return t + (p ? p.price * o.qty : 0); }, 0);
+const goodsOf = uid => linesOf(uid).reduce((t, o) => { const p = prod(o.sku); return t + (p ? p.price * o.qty : 0); }, 0);
 const shipOf = uid => (S.cust[uid] && S.cust[uid].ship) || SHIPS[0];
+const feeFor = uid => feeOf(shipOf(uid), S.status[uid]);
+const dueOf = uid => goodsOf(uid) + (feeFor(uid) || 0);
 const payOf = uid => (S.cust[uid] && S.cust[uid].pay) || '取貨付現';
 const face = p => p.thumb ? `<img class="thumb" src="${esc(p.thumb)}" alt="">` : `<div class="tile">${esc(p.sku)}</div>`;
 const msg = (id, text, bad) => { $(id).innerHTML = text ? `<div class="${bad ? 'err' : 'done'}">${esc(text)}</div>` : ''; };
@@ -43,8 +45,9 @@ function render() {
   const got = uids.filter(u => (S.status[u] || {}).paid).reduce((s, u) => s + dueOf(u), 0);
   // 以前選過、現在已取消的取貨方式也要列出來，才不會漏人
   const ships = [...new Set([...SHIPS, ...uids.map(shipOf)])];
+  const noFee = uids.filter(u => feeFor(u) === null).length;
   $('kpis').innerHTML = `<div class="kpi"><b>${uids.length}</b><span>下單人數</span></div>
-    <div class="kpi"><b>${money(total)}</b><span>應收</span></div>
+    <div class="kpi"><b>${money(total)}</b><span>應收${noFee ? `（${noFee} 人運費未填）` : ''}</span></div>
     <div class="kpi"><b>${money(got)}</b><span>已收</span></div>
     <div class="kpi" style="grid-column:1/-1"><span>取貨方式</span><b style="font-size:18px">${ships.map(v => esc(v) + ' ' + uids.filter(u => shipOf(u) === v).length + ' 人').join('・')}</b></div>`;
 
@@ -62,20 +65,31 @@ function render() {
 
   $('shipFilter').innerHTML = ['全部', ...ships].map(v => `<button type="button" data-act="filter" data-v="${esc(v)}" aria-pressed="${S.ship === v}">${esc(v)}</button>`).join('');
   const shown = uids.filter(u => S.ship === '全部' || shipOf(u) === S.ship).sort((a, b) => nameOf(a).localeCompare(nameOf(b), 'zh-Hant'));
+  // 重畫時保留還沒按儲存的運費
+  const typing = document.activeElement?.dataset?.fee, typed = {};
+  document.querySelectorAll('[data-fee]').forEach(i => { if (i.value !== i.defaultValue) typed[i.dataset.fee] = i.value; });
   $('people').innerHTML = shown.length ? shown.map(u => { const st = S.status[u] || {};
     return `<div class="card"><div class="person"><b>${esc(nameOf(u))}</b><span class="price">應付 ${money(dueOf(u))}</span></div>
-      <div class="pmeta">${esc(shipOf(u))}・${esc(payOf(u))}${MAILS.includes(shipOf(u)) ? '・<b>運費另計</b>' : ''}</div>
+      <div class="pmeta">${esc(shipOf(u))}・${esc(payOf(u))}</div>
       <ul class="lines">${linesOf(u).map(o => { const p = prod(o.sku);
         return `<li><span>${esc(p ? p.name : o.sku)} × ${o.qty}</span><span>${p && p.arrived ? '<span class="pill ok">已到貨</span>' : '<span class="pill wait">等到貨</span>'}
           <button type="button" class="btn mini danger" data-act="delOrder" data-id="${esc(o.uid + '_' + o.sku)}" data-label="${esc(nameOf(u) + ' 的 ' + (p ? p.name : o.sku))}">刪</button></span></li>`; }).join('')}</ul>
+      ${MAILS.includes(shipOf(u)) ? `<div class="row"><span>商品 ${money(goodsOf(u))}・運費${feeFor(u) === null ? `待填（${FEE_RANGE[shipOf(u)]}）` : ' ' + money(feeFor(u))}</span>
+        <span style="display:flex;gap:8px"><input type="number" min="0" max="9999" inputmode="numeric" data-fee="${esc(u)}" value="${feeFor(u) ?? ''}" aria-label="${esc(nameOf(u))} 的運費" style="width:100px"><button type="button" class="btn mini" data-act="saveFee" data-uid="${esc(u)}">存運費</button></span></div>` : ''}
       <div class="checks"><label><input type="checkbox" data-act="paid" data-uid="${esc(u)}"${st.paid ? ' checked' : ''}>已付款</label>
       <label><input type="checkbox" data-act="picked" data-uid="${esc(u)}"${st.picked ? ' checked' : ''}>已取貨</label></div></div>`;
   }).join('') : '<p class="hint">這個分類目前沒有訂單。</p>';
+
+  document.querySelectorAll('[data-fee]').forEach(i => {
+    if (i.dataset.fee in typed) i.value = typed[i.dataset.fee];
+    if (i.dataset.fee === typing) i.focus();
+  });
 
   $('plist').innerHTML = S.products.length ? S.products.map(p => `<div class="card"><div class="prod">${face(p)}<div>
       <div class="pname">${esc(p.name)}</div>
       <div class="pmeta">${esc(p.sku)}・${money(p.price)}・${esc(p.cat)} ${p.off ? '<span class="pill off">已下架</span>' : '<span class="pill ok">上架中</span>'}</div></div></div>
     <div class="row" style="justify-content:flex-start">
+      <button type="button" class="btn mini" data-act="edit" data-sku="${esc(p.sku)}">修改</button>
       <button type="button" class="btn mini" data-act="off" data-sku="${esc(p.sku)}">${p.off ? '重新上架' : '下架'}</button>
       <button type="button" class="btn mini danger" data-act="delProd" data-sku="${esc(p.sku)}">刪除商品</button></div></div>`).join('')
     : '<p class="hint">還沒有商品。</p>';
@@ -113,7 +127,6 @@ function parseRaw() {
   const sku = t.match(/([A-Z]{1,3}-?[A-Z]{0,3}\d{1,4})/);
   const price = t.match(/\$\s*(\d{2,6})/) || t.match(/(\d{2,6})\s*元/);
   const dl = t.match(/(\d{1,2}\/\d{1,2})\s*日?\s*結單/) || t.match(/^\s*(\d{1,2}\/\d{1,2})\s*$/m);
-  if (sku && !$('fSku').value) $('fSku').value = sku[1];
   if (price && !$('fPrice').value) $('fPrice').value = price[1];
   if (dl && !$('fDeadline').value) $('fDeadline').value = dl[1] + (/結單/.test(dl[0]) ? ' 結單' : '');
   if (!$('fName').value) {
@@ -123,14 +136,35 @@ function parseRaw() {
   msg('formMsg', '已先填入抓得到的欄位，請逐一核對，特別是品名和價格。');
 }
 
+// 編號依台灣日期自動產生：月日-當天第幾項，例如 1223-01
+// 訂單用過的編號也算進去，刪掉的商品編號不會被拿來重用
+function nextSku() {
+  const d = new Date(Date.now() + 8 * 3600e3), day = d.toISOString().slice(5, 10).replace('-', '');
+  const used = [...S.products, ...S.orders].map(x => (String(x.sku).match(new RegExp(`^${day}-(\\d+)$`)) || [])[1]).filter(Boolean).map(Number);
+  return [day, Math.max(0, ...used) + 1];
+}
+const FORM = { fRaw: 'raw', fPrice: 'price', fName: 'name', fSpec: 'spec', fUnit: 'unit', fCat: 'cat', fDeadline: 'deadline' };
+function resetForm() {
+  S.edit = null;
+  ['fRaw', 'fPrice', 'fName', 'fSpec', 'fDeadline'].forEach(id => $(id).value = ''); $('fFiles').value = '';
+  $('formHead').textContent = '上架新商品'; $('addBtn').textContent = '上架'; $('cancelBtn').hidden = true; msg('formMsg', '');
+}
+function startEdit(sku) {
+  const p = prod(sku); if (!p) return;
+  resetForm(); S.edit = sku;
+  for (const [id, key] of Object.entries(FORM)) $(id).value = p[key] ?? '';
+  $('formHead').textContent = `修改 ${sku}`; $('addBtn').textContent = '儲存修改'; $('cancelBtn').hidden = false;
+  msg('formMsg', '沒有選新圖片的話，會保留原本的圖片。');
+  $('formHead').scrollIntoView();
+}
+
 async function addProduct() {
-  const sku = $('fSku').value.trim().toUpperCase(), name = $('fName').value.trim(), price = Number($('fPrice').value);
-  if (!/^[A-Z0-9_-]{1,20}$/.test(sku)) return msg('formMsg', '編號只能用英文、數字和減號。', true);
+  const name = $('fName').value.trim(), price = Number($('fPrice').value), edit = S.edit;
   if (!name) return msg('formMsg', '請填品名。', true);
   if (!Number.isFinite(price) || price <= 0) return msg('formMsg', '請填正確的價格。', true);
-  if (prod(sku) && !confirm(`編號 ${sku} 已經有商品了，要用新的內容蓋掉嗎？`)) return;
   const files = [...$('fFiles').files].slice(0, 4);
-  msg('formMsg', '上架中，請稍等…');
+  $('addBtn').disabled = true;   // 避免連按兩下變成兩項商品
+  msg('formMsg', edit ? '儲存中，請稍等…' : '上架中，請稍等…');
   try {
     let thumb = '', full = [];
     if (files.length) {
@@ -138,16 +172,31 @@ async function addProduct() {
       for (const f of files) full.push(await shrink(f, 1100, 0.78));
       if (full.some(s => s.length > 950000)) return msg('formMsg', '有一張圖太大，請換小一點的圖。', true);
     }
-    await setDoc(doc(db, 'products', sku), {
-      sku, name, price, spec: $('fSpec').value.trim(), unit: $('fUnit').value.trim() || '份', cat: $('fCat').value,
-      deadline: $('fDeadline').value.trim(), raw: $('fRaw').value, thumb, off: false, arrived: false, createdAt: serverTimestamp()
-    });
-    const old = await getDocs(collection(db, 'products', sku, 'images'));
-    for (const d of old.docs) await deleteDoc(d.ref);
-    for (let i = 0; i < full.length; i++) await setDoc(doc(db, 'products', sku, 'images', String(i)), { n: i, src: full[i] });
-    ['fRaw', 'fSku', 'fPrice', 'fName', 'fSpec', 'fDeadline'].forEach(id => $(id).value = ''); $('fFiles').value = '';
-    msg('formMsg', `${sku} ${name} 上架了。`);
-  } catch (e) { console.error(e); msg('formMsg', '上架失敗：' + (e.message || e), true); }
+    const data = {
+      name, price, spec: $('fSpec').value.trim(), unit: $('fUnit').value.trim() || '份', cat: $('fCat').value,
+      deadline: $('fDeadline').value.trim(), raw: $('fRaw').value
+    };
+    let sku = edit;
+    if (edit) {
+      await updateDoc(doc(db, 'products', edit), files.length ? { ...data, thumb } : data);
+    } else {
+      // 兩個人同時上架時，編號被用掉就往下跳一號
+      sku = await runTransaction(db, async tx => {
+        let [day, n] = nextSku(), id;
+        for (;; n++) { id = `${day}-${String(n).padStart(2, '0')}`; if (!(await tx.get(doc(db, 'products', id))).exists()) break; }
+        tx.set(doc(db, 'products', id), { sku: id, ...data, thumb, off: false, arrived: false, createdAt: serverTimestamp() });
+        return id;
+      });
+    }
+    if (files.length || !edit) {
+      const old = await getDocs(collection(db, 'products', sku, 'images'));
+      for (const d of old.docs) await deleteDoc(d.ref);
+      for (let i = 0; i < full.length; i++) await setDoc(doc(db, 'products', sku, 'images', String(i)), { n: i, src: full[i] });
+    }
+    resetForm();
+    msg('formMsg', edit ? `${sku} ${name} 改好了。` : `${sku} ${name} 上架了。`);
+  } catch (e) { console.error(e); msg('formMsg', (edit ? '儲存失敗：' : '上架失敗：') + (e.message || e), true); }
+  finally { $('addBtn').disabled = false; }
 }
 
 async function seed() {
@@ -179,6 +228,14 @@ document.addEventListener('click', async e => {
     if (a === 'parse') return parseRaw();
     if (a === 'add') return addProduct();
     if (a === 'seed') return seed();
+    if (a === 'edit') return startEdit(k);
+    if (a === 'cancelEdit') return resetForm();
+    if (a === 'saveFee') {
+      const uid = b.dataset.uid, v = b.parentElement.querySelector('[data-fee]').value.trim(), fee = Number(v);
+      if (!v || !Number.isInteger(fee) || fee < 0 || fee > 9999) return alert('運費請填 0 到 9999 的整數。');
+      document.activeElement?.blur();
+      return await setDoc(doc(db, 'status', uid), { fee, feeShip: shipOf(uid), updatedAt: serverTimestamp() }, { merge: true });
+    }
     if (a === 'copy') return copyNames(k);
     if (a === 'arrive') return updateDoc(doc(db, 'products', k), { arrived: !prod(k).arrived });
     if (a === 'off') return updateDoc(doc(db, 'products', k), { off: !prod(k).off });

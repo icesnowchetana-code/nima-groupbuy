@@ -32,15 +32,12 @@
   <div class="seg" id="shipFilter"></div>
   <div class="stack" id="people"></div>
 
-  <h2>上架新商品</h2>
-  <p class="hint">貼上記事本原文，按「自動拆欄位」先幫妳抓編號、價格、日期，再自己核對修改。</p>
+  <h2 id="formHead">上架新商品</h2>
+  <p class="hint">貼上記事本原文，按「自動拆欄位」先幫妳抓品名、價格、日期，再自己核對修改。編號不用填，上架時會依日期自動產生，例如 1223-01。</p>
   <div class="card">
     <label class="field"><span>記事本原文（客人會看到完整原文）</span><textarea id="fRaw"></textarea></label>
     <button type="button" class="btn" data-act="parse">自動拆欄位</button>
-    <div class="grid2">
-      <label class="field"><span>編號（英數字）</span><input type="text" id="fSku" maxlength="20"></label>
-      <label class="field"><span>價格</span><input type="number" id="fPrice" min="0" inputmode="numeric"></label>
-    </div>
+    <label class="field"><span>價格</span><input type="number" id="fPrice" min="0" inputmode="numeric"></label>
     <label class="field"><span>品名</span><input type="text" id="fName" maxlength="40"></label>
     <div class="grid2">
       <label class="field"><span>規格（例：袋裝約 1 公斤）</span><input type="text" id="fSpec" maxlength="40"></label>
@@ -52,7 +49,8 @@
     </div>
     <label class="field"><span>商品圖（可多選，第一張當封面，最多 4 張）</span><input type="file" id="fFiles" accept="image/*" multiple></label>
     <div id="formMsg"></div>
-    <button type="button" class="btn solid" data-act="add">上架</button>
+    <button type="button" class="btn solid" id="addBtn" data-act="add">上架</button>
+    <button type="button" class="btn" id="cancelBtn" data-act="cancelEdit" hidden>不改了</button>
   </div>
 
   <h2>商品管理</h2>
